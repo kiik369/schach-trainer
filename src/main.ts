@@ -8,8 +8,10 @@ import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
 import { Engine, levelToOptions } from './engine';
 import { AnalysisView, categoryBrushes } from './analysisView';
+import { ProfileView } from './profileView';
+import { computeGameStats } from './profile';
+import { addGame, loadHistory, updateGameStats, type Color } from './storage';
 
-type Color = 'white' | 'black';
 type Promo = 'q' | 'r' | 'b' | 'n';
 
 interface SavedGame {
@@ -18,13 +20,7 @@ interface SavedGame {
   level: number;
 }
 
-interface FinishedGame extends SavedGame {
-  date: string;
-  result: string;
-}
-
 const STORE_CURRENT = 'schach.current';
-const STORE_HISTORY = 'schach.games';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const statusEl = $('status');
@@ -251,14 +247,8 @@ function finishGame(): void {
   const end = resultText();
   if (!end) return;
   chess.setHeader('Result', end.result);
-  const history: FinishedGame[] = JSON.parse(localStorage.getItem(STORE_HISTORY) ?? '[]');
-  history.push({ pgn: chess.pgn(), playerColor, level, date: new Date().toISOString(), result: end.result });
-  localStorage.setItem(STORE_HISTORY, JSON.stringify(history));
+  addGame({ pgn: chess.pgn(), playerColor, level, date: new Date().toISOString(), result: end.result });
   renderHistory();
-}
-
-function loadHistory(): FinishedGame[] {
-  return JSON.parse(localStorage.getItem(STORE_HISTORY) ?? '[]');
 }
 
 function renderHistory(): void {
@@ -275,13 +265,14 @@ function renderHistory(): void {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = '📊 Analyse';
-    btn.onclick = () => openAnalysis(g.pgn, g.playerColor, `${resText} gegen KI Stufe ${g.level}`);
+    btn.onclick = () => openAnalysis(g.pgn, g.playerColor, `${resText} gegen KI Stufe ${g.level}`, g.date);
     li.append(info, btn);
     historyEl.append(li);
   }
 }
 
-function openAnalysis(pgn: string, side: Color, title: string): void {
+/** Öffnet die Analyse. Mit `gameDate` (gespeicherte Partie) wird die Auswertung fürs Profil gleich mitgespeichert. */
+function openAnalysis(pgn: string, side: Color, title: string, gameDate?: string, startPly?: number): void {
   generation++; // laufende KI-Antwort verwerfen
   thinking = false;
   playPanel.hidden = true;
@@ -294,8 +285,36 @@ function openAnalysis(pgn: string, side: Color, title: string): void {
   const bottom = side === 'white' ? white : black;
   opponentEl.innerHTML = `<strong>${escapeHtml(top)}</strong>`;
   meEl.innerHTML = `<strong>${escapeHtml(bottom)}</strong>`;
-  void analysis.open(pgn, side, title);
+  void analysis.open(pgn, side, title, startPly).then((review) => {
+    const game = gameDate ? loadHistory().find((x) => x.date === gameDate) : undefined;
+    if (review && game && !game.stats) updateGameStats(game.date, computeGameStats(review, game.pgn, game.playerColor));
+  });
 }
+
+const layoutEl = document.querySelector<HTMLElement>('main.layout')!;
+const profile = new ProfileView(
+  engine,
+  () => {
+    layoutEl.hidden = false;
+    if (!analysis.isActive) {
+      refresh();
+      if (!isOver() && turnColor() !== playerColor) void aiMove();
+    }
+  },
+  (date, ply) => {
+    const g = loadHistory().find((x) => x.date === date);
+    if (!g) return;
+    profile.close();
+    openAnalysis(g.pgn, g.playerColor, `Beispiel aus deinem Profil (Stufe ${g.level})`, g.date, ply);
+  },
+);
+
+$('btn-profile').addEventListener('click', () => {
+  generation++; // laufende KI-Antwort verwerfen, wird beim Zurückkehren neu gestartet
+  thinking = false;
+  layoutEl.hidden = true;
+  void profile.open();
+});
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);

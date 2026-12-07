@@ -17,9 +17,8 @@ import {
 } from './analysis';
 import type { Engine } from './engine';
 import { Chess } from 'chess.js';
+import { loadReview, storeReview } from './storage';
 
-const STORE_REVIEWS = 'schach.reviews';
-const MAX_STORED_REVIEWS = 30;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -94,7 +93,8 @@ export class AnalysisView {
     return this.active;
   }
 
-  async open(pgn: string, player: Side, title: string): Promise<void> {
+  /** Öffnet die Analyse. Liefert die fertige Analyse (oder null bei Abbruch). */
+  async open(pgn: string, player: Side, title: string, startPly?: number): Promise<GameReview | null> {
     const token = ++this.token;
     this.active = true;
     this.player = player;
@@ -121,7 +121,7 @@ export class AnalysisView {
         (done, total) => token === this.token && this.setProgress(done, total),
         () => token !== this.token,
       ));
-    if (!review || token !== this.token) return;
+    if (!review || token !== this.token) return null;
     if (!cached) storeReview(review);
 
     this.review = review;
@@ -130,7 +130,8 @@ export class AnalysisView {
     this.renderSummary();
     this.renderMoves();
     this.renderMoments();
-    this.go(review.positions.length - 1);
+    this.go(startPly !== undefined ? startPly + 1 : review.positions.length - 1);
+    return review;
   }
 
   close(): void {
@@ -343,27 +344,4 @@ function numberedLine(fen: string, sans: string[]): string {
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
-}
-
-// ---------- Zwischenspeicher für fertige Analysen ----------
-
-function loadReview(key: string): GameReview | null {
-  const all: GameReview[] = JSON.parse(localStorage.getItem(STORE_REVIEWS) ?? '[]');
-  return all.find((r) => r.key === key) ?? null;
-}
-
-function storeReview(review: GameReview): void {
-  const all: GameReview[] = JSON.parse(localStorage.getItem(STORE_REVIEWS) ?? '[]');
-  const rest = all.filter((r) => r.key !== review.key);
-  rest.push(review);
-  try {
-    localStorage.setItem(STORE_REVIEWS, JSON.stringify(rest.slice(-MAX_STORED_REVIEWS)));
-  } catch {
-    /* Speicher voll – Analyse wird dann beim nächsten Mal neu berechnet */
-  }
-}
-
-/** Liefert alle gespeicherten Analysen (für das spätere Spielerprofil). */
-export function allReviews(): GameReview[] {
-  return JSON.parse(localStorage.getItem(STORE_REVIEWS) ?? '[]');
 }

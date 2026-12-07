@@ -37,7 +37,8 @@
           <button id="btn-flip" type="button" title="Brett drehen">⇅ Drehen</button>
           <button id="btn-resign" type="button">⚑ Aufgeben</button>
           <button id="btn-pgn" type="button" title="Partie als PGN kopieren">⧉ PGN</button>
-          <button id="btn-analyse" type="button" class="wide accent">📊 Partie analysieren</button>
+          <button id="btn-analyse" type="button" class="accent">📊 Analysieren</button>
+          <button id="btn-profile" type="button" class="accent">👤 Mein Profil</button>
         </div>
 
         <form id="new-game" class="new-game">
@@ -108,6 +109,18 @@
         </div>
       </aside>
     </main>
+
+    <section id="profile-view" class="profile-view" hidden>
+      <div class="pr-header">
+        <button id="pr-back" type="button">← Zurück</button>
+        <h2 class="pr-title">Dein Profil</h2>
+      </div>
+      <div id="pr-progress" class="pr-progress" hidden>
+        <div class="progress"><div id="pr-progress-bar" class="progress-bar"></div></div>
+        <p id="pr-progress-text" class="muted"></p>
+      </div>
+      <div id="pr-body"></div>
+    </section>
 
     <div id="promotion" class="promotion" hidden>
       <div class="promotion-box">
