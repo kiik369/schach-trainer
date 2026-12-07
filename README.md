@@ -3,6 +3,8 @@
 Schach gegen eine KI direkt im Browser. Die KI soll sich später an deinen Spielstil anpassen
 und gezielt an deinen Schwächen arbeiten. Läuft komplett statisch auf GitHub Pages.
 
+**▶ Spielen:** https://kiik369.github.io/schach-trainer/
+
 ## Stand
 
 - [x] **Phase 1:** Brett, Regeln, Stockfish im Browser (Stufe 1–10), Zugrücknahme, PGN, Spielstand bleibt gespeichert
