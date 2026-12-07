@@ -12,6 +12,12 @@ export interface FinishedGame {
   /** ISO-Zeitstempel, dient auch als eindeutige ID. */
   date: string;
   result: string;
+  /** 'trainer' = adaptiver Trainer, sonst feste Stufe (ältere Partien haben kein Feld). */
+  mode?: 'trainer' | 'fixed';
+  /** Stärke des Trainers in dieser Partie. */
+  aiElo?: number;
+  /** Halbzüge, in denen der Trainer gezielt eine Baustelle geprüft hat. */
+  tests?: { ply: number; kind: string }[];
   /** Kompakte Auswertung für das Spielerprofil (fehlt, solange nicht analysiert). */
   stats?: GameStats;
 }

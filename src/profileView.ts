@@ -2,6 +2,7 @@
 
 import type { Engine } from './engine';
 import { computeProfile, ensureAllStats, MOTIF_INFO, type Motif, type Phase, type Profile } from './profile';
+import { makePlan, TEST_INFO } from './trainer';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -88,10 +89,18 @@ export class ProfileView {
       <div class="pr-card"><div class="pr-val">${elo}</div><div class="pr-lab">Geschätzte Elo</div>
         <div class="pr-sub">Sicherheit: ${p.eloConfidence}</div></div>
       <div class="pr-card"><div class="pr-val">${acc}</div><div class="pr-lab">Genauigkeit</div>
-        <div class="pr-sub">Schnitt der letzten ${Math.min(10, p.analysed)} Partien</div></div>
+        <div class="pr-sub">Schnitt der letzten ${Math.min(10, p.rated)} Partien</div></div>
       <div class="pr-card"><div class="pr-val"><span class="win">${p.wins}</span> / ${p.draws} / <span class="loss">${p.losses}</span></div>
         <div class="pr-lab">Siege / Remis / Niederlagen</div><div class="pr-sub">${p.games} Partien</div></div>
+      ${this.trainerCard()}
     </div>`;
+  }
+
+  private trainerCard(): string {
+    const plan = makePlan();
+    const focus = plan.tests.length ? plan.tests.map((t) => TEST_INFO[t].label).join(', ') : 'Spielstärke';
+    return `<div class="pr-card"><div class="pr-val">~${plan.elo}</div><div class="pr-lab">Trainer-Stärke</div>
+      <div class="pr-sub">🎯 Übt mit dir: ${focus}</div></div>`;
   }
 
   private focus(p: Profile): string {

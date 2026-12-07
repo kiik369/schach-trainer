@@ -48,6 +48,7 @@ export class AnalysisView {
   private player: Side = 'white';
   private token = 0;
   private active = false;
+  private notes: Record<number, string> = {};
 
   private panel = $('analysis-panel');
   private progressEl = $('an-progress');
@@ -94,8 +95,15 @@ export class AnalysisView {
   }
 
   /** Öffnet die Analyse. Liefert die fertige Analyse (oder null bei Abbruch). */
-  async open(pgn: string, player: Side, title: string, startPly?: number): Promise<GameReview | null> {
+  async open(
+    pgn: string,
+    player: Side,
+    title: string,
+    startPly?: number,
+    notes: Record<number, string> = {},
+  ): Promise<GameReview | null> {
     const token = ++this.token;
+    this.notes = notes;
     this.active = true;
     this.player = player;
     this.review = null;
@@ -267,7 +275,8 @@ export class AnalysisView {
       <div class="comment-head"><span class="badge" style="background:${info.color}">${info.symbol}</span>
         <strong>${info.label}</strong></div>
       <p>${escapeHtml(m.comment)}</p>
-      ${showPv ? `<p class="pv"><span>Beste Fortsetzung:</span> ${escapeHtml(pvBest)}</p>` : ''}`;
+      ${showPv ? `<p class="pv"><span>Beste Fortsetzung:</span> ${escapeHtml(pvBest)}</p>` : ''}
+      ${this.notes[m.ply] ? `<p class="trainer-note">🎯 ${escapeHtml(this.notes[m.ply])}</p>` : ''}`;
   }
 
   private renderMoves(): void {

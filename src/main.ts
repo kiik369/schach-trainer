@@ -9,15 +9,21 @@ import './style.css';
 import { Engine, levelToOptions } from './engine';
 import { AnalysisView, categoryBrushes } from './analysisView';
 import { ProfileView } from './profileView';
-import { computeGameStats } from './profile';
-import { addGame, loadHistory, updateGameStats, type Color } from './storage';
+import { computeGameStats, ensureAllStats } from './profile';
+import { addGame, loadHistory, updateGameStats, type Color, type FinishedGame } from './storage';
+import { chooseMove, makePlan, TEST_INFO, trainerElo, updateTrainerElo, type TestKind, type TrainerPlan } from './trainer';
 
 type Promo = 'q' | 'r' | 'b' | 'n';
+
+type Mode = 'trainer' | 'fixed';
 
 interface SavedGame {
   pgn: string;
   playerColor: Color;
   level: number;
+  mode?: Mode;
+  plan?: TrainerPlan;
+  tests?: { ply: number; kind: TestKind }[];
 }
 
 const STORE_CURRENT = 'schach.current';
@@ -32,6 +38,7 @@ const levelOut = $<HTMLOutputElement>('level-out');
 const promoEl = $('promotion');
 const levelInput = form.elements.namedItem('level') as HTMLInputElement;
 const colorSelect = form.elements.namedItem('color') as HTMLSelectElement;
+const modeSelect = form.elements.namedItem('mode') as HTMLSelectElement;
 const playPanel = $('play-panel');
 const historyEl = $<HTMLUListElement>('history');
 
@@ -42,6 +49,14 @@ let playerColor: Color = 'white';
 let level = 3;
 let thinking = false;
 let resigned = false;
+let mode: Mode = 'trainer';
+let plan: TrainerPlan | null = null;
+/** Halbzüge, in denen der Trainer gezielt eine Baustelle geprüft hat. */
+let tests: { ply: number; kind: TestKind }[] = [];
+/** Änderung der Trainer-Stärke nach der letzten Partie (für die Statusanzeige). */
+let trainerChange: { before: number; after: number } | null = null;
+/** Token für die Hintergrund-Auswertung beendeter Partien (wird beim Neustart abgebrochen). */
+let bgToken = 0;
 /** Wird bei jeder neuen Partie / Rücknahme erhöht, damit veraltete KI-Antworten verworfen werden. */
 let generation = 0;
 
@@ -130,14 +145,24 @@ function resultText(): { text: string; result: string } | null {
 function renderStatus(): void {
   const end = resultText();
   statusEl.classList.toggle('over', !!end);
-  if (end) statusEl.textContent = end.text;
+  if (end) {
+    const change = trainerChange && mode === 'trainer'
+      ? ` Trainer-Stärke: ${trainerChange.before} → ${trainerChange.after}.`
+      : '';
+    statusEl.textContent = end.text + change;
+  }
   else if (thinking) statusEl.textContent = 'KI denkt nach …';
   else if (turnColor() === playerColor) statusEl.textContent = chess.inCheck() ? 'Schach! Du bist am Zug.' : 'Du bist am Zug.';
   else statusEl.textContent = 'KI ist am Zug.';
 
   const colorName = (c: Color) => (c === 'white' ? 'Weiß' : 'Schwarz');
   const ai: Color = playerColor === 'white' ? 'black' : 'white';
-  opponentEl.innerHTML = `<strong>KI</strong> · Stufe ${level} · ${colorName(ai)}`;
+  if (mode === 'trainer' && plan) {
+    const focus = plan.tests.length ? plan.tests.map((t) => TEST_INFO[t].label).join(', ') : 'Spielstärke';
+    opponentEl.innerHTML = `<strong>Trainer</strong> · ~${plan.elo} Elo · ${colorName(ai)} · <span title="Woran der Trainer mit dir arbeitet">🎯 ${focus}</span>`;
+  } else {
+    opponentEl.innerHTML = `<strong>KI</strong> · Stufe ${level} · ${colorName(ai)}`;
+  }
   meEl.innerHTML = `<strong>Du</strong> · ${colorName(playerColor)}`;
 
   $<HTMLButtonElement>('btn-undo').disabled = thinking || !chess.history().some((_, i) => isPlayerPly(i)) || resigned;
@@ -194,7 +219,18 @@ async function aiMove(): Promise<void> {
   thinking = true;
   refresh();
   await engine.ready;
-  const uci = await engine.bestMove(chess.fen(), levelToOptions(level));
+  const started = Date.now();
+  let uci: string;
+  if (mode === 'trainer' && plan) {
+    const choice = await chooseMove(engine, chess.fen(), plan);
+    uci = choice?.uci ?? (await engine.bestMove(chess.fen(), levelToOptions(level)));
+    if (choice?.test && gen === generation) tests.push({ ply: chess.history().length, kind: choice.test });
+    // Kurze Mindest-Bedenkzeit, damit es sich natürlicher anfühlt.
+    const wait = 450 - (Date.now() - started);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  } else {
+    uci = await engine.bestMove(chess.fen(), levelToOptions(level));
+  }
   if (gen !== generation) return; // Partie wurde inzwischen geändert
   thinking = false;
   if (uci && uci !== '(none)') {
@@ -226,8 +262,17 @@ function askPromotion(color: 'w' | 'b'): Promise<Promo> {
 
 // ---------- Partie-Verwaltung ----------
 
-function startGame(color: Color, lvl: number): void {
+function opponentName(): string {
+  return mode === 'trainer' && plan ? `Trainer ~${plan.elo}` : `KI Stufe ${level}`;
+}
+
+function startGame(color: Color, lvl: number, newMode: Mode = mode): void {
   generation++;
+  bgToken++; // Hintergrund-Auswertung abbrechen, damit die KI sofort antworten kann
+  mode = newMode;
+  plan = mode === 'trainer' ? makePlan() : null;
+  tests = [];
+  trainerChange = null;
   chess = new Chess();
   playerColor = color;
   level = lvl;
@@ -235,8 +280,8 @@ function startGame(color: Color, lvl: number): void {
   resigned = false;
   chess.setHeader('Event', 'Schach-Trainer');
   chess.setHeader('Date', new Date().toISOString().slice(0, 10).replaceAll('-', '.'));
-  chess.setHeader('White', color === 'white' ? 'Du' : `KI Stufe ${lvl}`);
-  chess.setHeader('Black', color === 'black' ? 'Du' : `KI Stufe ${lvl}`);
+  chess.setHeader('White', color === 'white' ? 'Du' : opponentName());
+  chess.setHeader('Black', color === 'black' ? 'Du' : opponentName());
   engine.newGame();
   cg.set({ orientation: color });
   refresh();
@@ -247,8 +292,34 @@ function finishGame(): void {
   const end = resultText();
   if (!end) return;
   chess.setHeader('Result', end.result);
-  addGame({ pgn: chess.pgn(), playerColor, level, date: new Date().toISOString(), result: end.result });
+  const game: FinishedGame = { pgn: chess.pgn(), playerColor, level, date: new Date().toISOString(), result: end.result, mode };
+  if (mode === 'trainer' && plan) {
+    game.aiElo = plan.elo;
+    game.tests = tests;
+    const won = (end.result === '1-0') === (playerColor === 'white');
+    trainerChange = updateTrainerElo(end.result === '1/2-1/2' ? 'draw' : won ? 'win' : 'loss');
+  }
+  addGame(game);
   renderHistory();
+  renderModeForm();
+  startBackgroundStats();
+}
+
+/** Wertet beendete Partien im Hintergrund fürs Profil aus (wird bei neuer Partie abgebrochen). */
+function startBackgroundStats(): void {
+  const token = ++bgToken;
+  // Danach Formular aktualisieren, weil sich die Baustellen geändert haben können.
+  void ensureAllStats(engine, () => {}, () => token !== bgToken).then((ok) => ok && renderModeForm());
+}
+
+function gameLabel(g: FinishedGame): string {
+  return g.mode === 'trainer' ? `Trainer ~${g.aiElo}` : `Stufe ${g.level}`;
+}
+
+function trainerNotes(list?: { ply: number; kind: string }[]): Record<number, string> {
+  const notes: Record<number, string> = {};
+  for (const t of list ?? []) notes[t.ply] = TEST_INFO[t.kind as TestKind]?.note ?? '';
+  return notes;
 }
 
 function renderHistory(): void {
@@ -261,11 +332,11 @@ function renderHistory(): void {
     const resText = draw ? 'Remis' : won ? 'Sieg' : 'Niederlage';
     const date = new Date(g.date).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const info = document.createElement('span');
-    info.innerHTML = `<span class="res ${draw ? '' : won ? 'win' : 'loss'}">${resText}</span> · Stufe ${g.level} · ${date}`;
+    info.innerHTML = `<span class="res ${draw ? '' : won ? 'win' : 'loss'}">${resText}</span> · ${gameLabel(g)} · ${date}`;
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.textContent = '📊 Analyse';
-    btn.onclick = () => openAnalysis(g.pgn, g.playerColor, `${resText} gegen KI Stufe ${g.level}`, g.date);
+    btn.onclick = () => openAnalysis(g.pgn, g.playerColor, `${resText} gegen ${gameLabel(g)}`, g.date);
     li.append(info, btn);
     historyEl.append(li);
   }
@@ -274,6 +345,7 @@ function renderHistory(): void {
 /** Öffnet die Analyse. Mit `gameDate` (gespeicherte Partie) wird die Auswertung fürs Profil gleich mitgespeichert. */
 function openAnalysis(pgn: string, side: Color, title: string, gameDate?: string, startPly?: number): void {
   generation++; // laufende KI-Antwort verwerfen
+  bgToken++;
   thinking = false;
   playPanel.hidden = true;
   const g = new Chess();
@@ -285,8 +357,9 @@ function openAnalysis(pgn: string, side: Color, title: string, gameDate?: string
   const bottom = side === 'white' ? white : black;
   opponentEl.innerHTML = `<strong>${escapeHtml(top)}</strong>`;
   meEl.innerHTML = `<strong>${escapeHtml(bottom)}</strong>`;
-  void analysis.open(pgn, side, title, startPly).then((review) => {
-    const game = gameDate ? loadHistory().find((x) => x.date === gameDate) : undefined;
+  const game = gameDate ? loadHistory().find((x) => x.date === gameDate) : undefined;
+  const notes = game ? trainerNotes(game.tests) : pgn === chess.pgn() ? trainerNotes(tests) : {};
+  void analysis.open(pgn, side, title, startPly, notes).then((review) => {
     if (review && game && !game.stats) updateGameStats(game.date, computeGameStats(review, game.pgn, game.playerColor));
   });
 }
@@ -296,6 +369,7 @@ const profile = new ProfileView(
   engine,
   () => {
     layoutEl.hidden = false;
+    renderModeForm();
     if (!analysis.isActive) {
       refresh();
       if (!isOver() && turnColor() !== playerColor) void aiMove();
@@ -305,12 +379,13 @@ const profile = new ProfileView(
     const g = loadHistory().find((x) => x.date === date);
     if (!g) return;
     profile.close();
-    openAnalysis(g.pgn, g.playerColor, `Beispiel aus deinem Profil (Stufe ${g.level})`, g.date, ply);
+    openAnalysis(g.pgn, g.playerColor, `Beispiel aus deinem Profil (${gameLabel(g)})`, g.date, ply);
   },
 );
 
 $('btn-profile').addEventListener('click', () => {
   generation++; // laufende KI-Antwort verwerfen, wird beim Zurückkehren neu gestartet
+  bgToken++;
   thinking = false;
   layoutEl.hidden = true;
   void profile.open();
@@ -321,7 +396,7 @@ function escapeHtml(s: string): string {
 }
 
 function save(): void {
-  const data: SavedGame & { resigned: boolean } = { pgn: chess.pgn(), playerColor, level, resigned };
+  const data: SavedGame & { resigned: boolean } = { pgn: chess.pgn(), playerColor, level, resigned, mode, plan: plan ?? undefined, tests };
   localStorage.setItem(STORE_CURRENT, JSON.stringify(data));
 }
 
@@ -335,6 +410,9 @@ function restore(): boolean {
     playerColor = data.playerColor;
     level = data.level;
     resigned = !!data.resigned;
+    mode = data.mode ?? 'fixed';
+    plan = data.plan ?? (mode === 'trainer' ? makePlan() : null);
+    tests = data.tests ?? [];
     cg.set({ orientation: playerColor });
     refresh();
     if (!isOver() && turnColor() !== playerColor) void aiMove();
@@ -348,11 +426,25 @@ function restore(): boolean {
 
 levelInput.addEventListener('input', () => (levelOut.value = levelInput.value));
 
+function renderModeForm(): void {
+  const trainer = modeSelect.value === 'trainer';
+  $('level-row').hidden = trainer;
+  const info = $('trainer-info');
+  info.hidden = !trainer;
+  if (trainer) {
+    const p = makePlan();
+    const focus = p.tests.length ? p.tests.map((t) => TEST_INFO[t].label).join(', ') : 'noch keine Baustellen bekannt – erst mal nur Spielstärke';
+    info.innerHTML = `Spielt mit <strong>~${trainerElo()} Elo</strong> und passt sich nach jeder Partie an.<br>Übt mit dir: ${focus}.`;
+  }
+}
+modeSelect.addEventListener('change', renderModeForm);
+
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   const choice = colorSelect.value as Color | 'random';
   const color: Color = choice === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : choice;
-  startGame(color, Number(levelInput.value));
+  startGame(color, Number(levelInput.value), modeSelect.value as Mode);
+  renderModeForm();
 });
 
 $('btn-undo').addEventListener('click', () => {
@@ -361,6 +453,7 @@ $('btn-undo').addEventListener('click', () => {
   // Zurück bis vor den letzten eigenen Zug.
   if (chess.history().length > 0 && !isPlayerPly(chess.history().length - 1)) chess.undo();
   chess.undo();
+  tests = tests.filter((t) => t.ply < chess.history().length);
   refresh();
 });
 
@@ -412,4 +505,5 @@ engine.ready.then(() => {
 });
 
 renderHistory();
-if (!restore()) startGame('white', level);
+renderModeForm();
+if (!restore()) startGame('white', level, 'trainer');

@@ -44,6 +44,14 @@
         <form id="new-game" class="new-game">
           <h2>Neue Partie</h2>
           <label>
+            Gegner
+            <select name="mode">
+              <option value="trainer">🎯 Adaptiver Trainer</option>
+              <option value="fixed">Feste Stufe</option>
+            </select>
+          </label>
+          <p id="trainer-info" class="trainer-info"></p>
+          <label>
             Ich spiele
             <select name="color">
               <option value="white">Weiß</option>
@@ -51,7 +59,7 @@
               <option value="random">Zufällig</option>
             </select>
           </label>
-          <label>
+          <label id="level-row">
             Stärke der KI: <output id="level-out">3</output>
             <input type="range" name="level" min="1" max="10" value="3" />
           </label>

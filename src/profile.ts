@@ -109,7 +109,7 @@ function playUci(fen: string, uci?: string): { board: Chess; move: Move } | null
 }
 
 /** Welche wertvollen gegnerischen Figuren greift die Figur auf `square` an? (König zählt mit) */
-function forkTargets(board: Chess, square: Square): Square[] {
+export function forkTargets(board: Chess, square: Square): Square[] {
   const piece = board.get(square);
   if (!piece) return [];
   const enemy = piece.color === 'w' ? 'b' : 'w';
@@ -313,6 +313,8 @@ export interface MotifSummary {
 export interface Profile {
   games: number;
   analysed: number;
+  /** Ausgewertete Partien mit mindestens 5 eigenen Zügen (zählen für Elo und Genauigkeit). */
+  rated: number;
   wins: number;
   draws: number;
   losses: number;
@@ -351,7 +353,9 @@ function outcome(g: FinishedGame): 'win' | 'draw' | 'loss' {
 
 export function computeProfile(history: FinishedGame[] = loadHistory()): Profile {
   const analysed = history.filter((g) => g.stats && g.stats.playerMoves > 0);
-  const recent = analysed.slice(-10);
+  // Sehr kurze Partien (z. B. früh aufgegeben) verfälschen Genauigkeit und Elo.
+  const rated = analysed.filter((g) => g.stats!.playerMoves >= 5);
+  const recent = rated.slice(-10);
 
   const phase: Profile['phase'] = {
     opening: { acc: 0, n: 0 },
@@ -392,13 +396,14 @@ export function computeProfile(history: FinishedGame[] = loadHistory()): Profile
   return {
     games: history.length,
     analysed: analysed.length,
+    rated: rated.length,
     wins: results.filter((r) => r === 'win').length,
     draws: results.filter((r) => r === 'draw').length,
     losses: results.filter((r) => r === 'loss').length,
     elo: accuracy === null ? null : eloFromAccuracy(accuracy),
     eloConfidence: recent.length >= 8 ? 'hoch' : recent.length >= 4 ? 'mittel' : 'niedrig',
     accuracy,
-    trend: analysed.map((g) => ({
+    trend: rated.map((g) => ({
       date: g.date,
       accuracy: g.stats!.accuracy,
       elo: eloFromAccuracy(g.stats!.accuracy),
