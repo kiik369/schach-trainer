@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Schach-Trainer</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>♞ Schach-Trainer</h1>
+    </header>
+
+    <main class="layout">
+      <section class="board-wrap">
+        <div id="opponent" class="player-tag"></div>
+        <div class="board-row">
+          <div id="evalbar" class="evalbar" hidden>
+            <div id="evalbar-fill" class="evalbar-fill"></div>
+            <span id="evalbar-label" class="evalbar-label"></span>
+          </div>
+          <div id="board" class="cg-wrap"></div>
+        </div>
+        <div id="me" class="player-tag"></div>
+      </section>
+
+      <aside id="play-panel" class="panel">
+        <div id="status" class="status">Engine wird geladen …</div>
+
+        <div class="moves-box">
+          <h2>Züge</h2>
+          <ol id="moves" class="moves"></ol>
+        </div>
+
+        <div class="buttons">
+          <button id="btn-undo" type="button" title="Letzten eigenen Zug zurücknehmen">↶ Zurück</button>
+          <button id="btn-flip" type="button" title="Brett drehen">⇅ Drehen</button>
+          <button id="btn-resign" type="button">⚑ Aufgeben</button>
+          <button id="btn-pgn" type="button" title="Partie als PGN kopieren">⧉ PGN</button>
+          <button id="btn-analyse" type="button" class="wide accent">📊 Partie analysieren</button>
+        </div>
+
+        <form id="new-game" class="new-game">
+          <h2>Neue Partie</h2>
+          <label>
+            Ich spiele
+            <select name="color">
+              <option value="white">Weiß</option>
+              <option value="black">Schwarz</option>
+              <option value="random">Zufällig</option>
+            </select>
+          </label>
+          <label>
+            Stärke der KI: <output id="level-out">3</output>
+            <input type="range" name="level" min="1" max="10" value="3" />
+          </label>
+          <button type="submit" class="primary">Partie starten</button>
+        </form>
+
+        <div class="history">
+          <h2>Gespeicherte Partien</h2>
+          <ul id="history" class="history-list"></ul>
+          <details class="import">
+            <summary>PGN einfügen und analysieren</summary>
+            <textarea id="pgn-input" rows="5" placeholder="1. e4 e5 2. Nf3 …"></textarea>
+            <label class="inline">Ich war
+              <select id="pgn-side">
+                <option value="auto">automatisch erkennen</option>
+                <option value="white">Weiß</option>
+                <option value="black">Schwarz</option>
+              </select>
+            </label>
+            <button id="btn-import" type="button">Analysieren</button>
+            <p id="import-error" class="error" hidden></p>
+          </details>
+        </div>
+      </aside>
+
+      <aside id="analysis-panel" class="panel analysis" hidden>
+        <div class="an-header">
+          <button id="an-back" type="button">← Zurück</button>
+          <span id="an-title" class="an-title"></span>
+        </div>
+
+        <div id="an-progress" class="an-progress">
+          <div class="progress"><div id="an-progress-bar" class="progress-bar"></div></div>
+          <p id="an-progress-text" class="muted"></p>
+        </div>
+
+        <div id="an-content" hidden>
+          <div id="an-summary"></div>
+          <div id="an-graph" class="graph-wrap" title="Bewertungskurve – klicken zum Springen"></div>
+          <div id="an-comment" class="comment"></div>
+          <div class="an-nav">
+            <button id="an-first" type="button" title="Anfang (Pos1)">⏮</button>
+            <button id="an-prev" type="button" title="Zurück (←)">◀</button>
+            <button id="an-next" type="button" title="Vor (→)">▶</button>
+            <button id="an-last" type="button" title="Ende (Ende)">⏭</button>
+            <button id="an-flip" type="button" title="Brett drehen">⇅</button>
+          </div>
+          <div class="an-moves-box">
+            <ol id="an-moves" class="moves an-moves"></ol>
+          </div>
+          <div>
+            <h2>Deine Schlüsselmomente</h2>
+            <div id="an-moments" class="moments"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <div id="promotion" class="promotion" hidden>
+      <div class="promotion-box">
+        <p>Umwandeln in:</p>
+        <div class="promotion-choices"></div>
+      </div>
+    </div>
+
+    <footer class="footer">
+      Engine: <a href="https://stockfishchess.org" target="_blank" rel="noopener">Stockfish</a> (GPL-3.0) ·
+      Brett: <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noopener">chessground</a>
+    </footer>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
